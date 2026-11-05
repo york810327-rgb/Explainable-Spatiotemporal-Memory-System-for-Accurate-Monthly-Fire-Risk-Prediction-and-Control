@@ -17,8 +17,8 @@
 
 ## 文件清单
 
-- `docs/轨二负样本比例确认申请_刘莹.docx`：可编辑一页纸；
-- `docs/轨二负样本比例确认申请_刘莹.pdf`：一页纸 PDF；
+- `docs/轨二负样本比例确认申请.docx`：可编辑一页纸；
+- `docs/轨二负样本比例确认申请.pdf`：一页纸 PDF；
 - `code/module6_data_pipeline.py`：编号校验、一对一合并、行数核对、泄漏字段拦截；
 - `code/module6_prior_calibration.py`：先验概率校准；
 - `code/module6_year_split.py`：按完整年份划分数据集；
