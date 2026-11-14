@@ -1,0 +1,444 @@
+﻿diff --git a/gee_p2_burn_scar_v4_original.js b/gee_p2_burn_scar_v5.js
+index c252dc4..e37f8f5 100644
+--- a/gee_p2_burn_scar_v4_original.js
++++ b/gee_p2_burn_scar_v5.js
+@@ -60,2 +60,43 @@ var CREATE_AUDIT_EXPORT = false;
+ 
++// ---------------------------------------------------------------------------
++// v5 新增：性能 / 调试开关
++// ---------------------------------------------------------------------------
++
++// 该月研究区内完全没有 MCD64A1 过火像元时，直接跳过这个月。
++// 跳过能省掉 2 次 Landsat 合成 + 1 次 reduceToVectors，通常是最大的加速来源。
++var SKIP_EMPTY_MONTHS = true;
++
++// 是否添加重图层（12 个月候选并集、斑块边界）。浏览器卡就设 false。
++var ADD_QC_LAYERS = true;
++
++// 是否 print 12 行的月度审计表。
++// 注意：print 这张表会强制把整年 12 个月全部算完，
++// 这是 "Computation timed out" 的第一大来源。
++var PRINT_MONTHLY_AUDIT = false;
++
++// 是否先按面积过滤、再做昂贵的逐斑块 reduceRegion（两段式 map）。
++var EARLY_AREA_FILTER = true;
++
++// reduceToVectors 的 maxPixels。1e13 等于关掉保护，很容易 OOM。
++// 这里宁可让它"明确报错"，也不要让它悄悄降分辨率（保持 bestEffort=false 的用意）。
++var MAX_PIXELS_VECTOR = 1e9;
++
++// 矢量化范围：
++//   'study_area'  = 原写法：在 studyArea 整个矩形上逐 30 m 像元矢量化（安全，但很贵）
++//   'mcd_support' = 只在 MCD 支撑区的 footprint 内矢量化（快得多；正式跑之前
++//                   请用审计字段 candidate_pixel_count 与斑块像元总数对账）
++var VECTOR_ZONE = 'study_area';
++
++// ---------------------------------------------------------------------------
++// QC 期护栏：每个月最多把多少个斑块送进"昂贵富集"（0 = 不限制）
++//
++// 为什么需要它：逐斑块 map 里每个斑块要做 9 次 reduceRegion，是整条管线最贵的一环。
++// 2003-04 实测：895 km² 的方块就出了 989 个斑块 -> 单月近 9000 次 reduceRegion。
++// 按这个密度，全中国单年会有 1e4-1e5 个斑块，逐斑块富集不可能在交互环境跑完。
++//
++// 建议的放开路线（每档跑一次，确认完成时间可接受再往上加）：
++//   50 -> 200 -> 1000 -> 0（不限制，正式跑）
++// 注意：这是按顺序截取前 N 个斑块，只为 QC，不是科学抽样。
++var QC_MAX_PATCHES_PER_MONTH = 50;
++
+ // Study-period contract.
+@@ -105,6 +146,40 @@ var LANDSAT_SCALE_M = 30;
+ 
+-// Equal-area projection used for rasterization/vectorization and area QC.
+-// Final distance-to-edge should later be computed in a local metric CRS
+-// (e.g. local UTM / local azimuthal-equidistant), not assumed from EPSG:6933.
+-var ANALYSIS_CRS = 'EPSG:6933';
++// Projection used for rasterization/vectorization and area QC.
++//
++// v5 关键修正：
++//   原写法 ANALYSIS_CRS = 'EPSG:6933' 会让 GEE 直接报
++//     Projection: The CRS of a map projection could not be parsed.
++//   GEE 用 Java GeoTools 解析 CRS，只认可"一组基础投影 + WKT 文本"，
++//   并不是所有 EPSG 权威码都能当字符串塞进 crs= 参数。
++//   Final distance-to-edge should later be computed in a local metric CRS.
++//
++//   因此拆成两个变量：
++//     ANALYSIS_CRS      投影对象（传给 crs= 参数；值在 STUDY AREA 之后才确定）
++//     ANALYSIS_CRS_NAME 字符串（只写进要素属性，不参与计算）
++var ANALYSIS_CRS = null;
++var ANALYSIS_CRS_NAME = '';
++
++// 实测（gee_p2_crs_test.js 自检）：
++//   字符串 'EPSG:6933'   -> 报 could not be parsed（原脚本的错因）
++//   字符串 'EPSG:32647'  -> 正常
++//   影像自身投影对象      -> 正常
++//   WKT 等积投影对象      -> 正常（reproject 与 reduceRegion 都能吃）
++// 因此默认改用 WKT 等积投影：既保留原设计"等积"的科学意图，
++// 又不受单条 UTM 带的限制（全中国跨 43-53 带可用同一个 CRS）。
++// 'wkt_equal_area' = 用 WKT 定义的 EASE-Grid 2.0 Global 等积投影（默认）
++// 'native_utm'     = 取研究区内一景 Landsat 自身的投影（UTM、米制；单带区块可用）
++var PROJECTION_MODE = 'wkt_equal_area';
++
++var EASE_GRID2_WKT =
++  'PROJCS["WGS_1984_NSIDC_EASE_Grid_2.0_Global",' +
++  'GEOGCS["GCS_WGS_1984",' +
++  'DATUM["D_WGS_1984",SPHEROID["WGS_1984",6378137.0,298.257223563]],' +
++  'PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]],' +
++  'PROJECTION["Cylindrical_Equal_Area"],' +
++  'PARAMETER["False_Easting",0.0],' +
++  'PARAMETER["False_Northing",0.0],' +
++  'PARAMETER["Central_Meridian",0.0],' +
++  'PARAMETER["Standard_Parallel_1",30.0],' +
++  'UNIT["Meter",1.0],' +
++  'AUTHORITY["EPSG","6933"]]';
+ 
+@@ -177,5 +252,16 @@ var chinaGeometry = chinaBoundary.geometry();
+ 
+-// Small Sichuan / western-China QC block.
+-// Replace with another block if desired.
+-var testRegion = ee.Geometry.Rectangle([101, 29, 104, 32]);
++// TEST_MODE 的 QC 区块。
++//
++// v5：这个方块由 gee_p2_debug_stages_v3.js 自动定位得到，2003 年实测：
++//   24 个候选 1° 块里火像元最多的是"黑龙江东部"中心 (130.5, 47.5)，全年 1562 个；
++//   该块逐月火像元 = [0,5,456,533,13,0,0,0,0,0,5,0] -> 火最多的月份是 4 月；
++//   再锚定一个真实火像元 (130.83, 47.87)，取 ±0.25° -> 约 0.5° x 0.5°。
++// 原来的川西块 (101.5,29.5)-(101.8,29.8) 在 2003-04 一个有火像元都没有，
++// TEST_MODE 跑出来会是空的，不适合做 QC。
++//
++// 换 YEAR 时请重新定位（不同年份火区不同）。
++// 注意：原脚本的 3° 块在 reduceToVectors(scale=30, bestEffort=false) 下
++// 约 1.1e8 像元/月，交互运行极易超时，这里不再默认启用。
++var testRegion = ee.Geometry.Rectangle([130.58, 47.62, 131.08, 48.12]);
++// var testRegion = ee.Geometry.Rectangle([101, 29, 104, 32]);   // 原 3° 区块
+ 
+@@ -183,2 +269,19 @@ var studyArea = TEST_MODE ? testRegion : chinaGeometry;
+ 
++// v5：分析投影必须在 studyArea 之后才能确定（要拿它去筛 Landsat 影像）。
++if (PROJECTION_MODE === 'wkt_equal_area') {
++  ANALYSIS_CRS = ee.Projection(EASE_GRID2_WKT);
++  ANALYSIS_CRS_NAME = 'EASE-Grid 2.0 Global (WKT, equal-area, meters)';
++} else {
++  // 取研究区内一景 Landsat 的自带投影：UTM、米制，且完全不经过 CRS 字符串解析
++  var projRef = ee.Image(
++    ee.ImageCollection('LANDSAT/LC08/C02/T1_L2')
++      .merge(ee.ImageCollection('LANDSAT/LE07/C02/T1_L2'))
++      .merge(ee.ImageCollection('LANDSAT/LT05/C02/T1_L2'))
++      .filterBounds(studyArea)
++      .first()
++  );
++  ANALYSIS_CRS = projRef.select(0).projection();
++  ANALYSIS_CRS_NAME = 'native Landsat UTM (metric)';
++}
++
+ 
+@@ -468,9 +571,13 @@ function addPatchId(feature, anchorMonth) {
+ 
+-  var lonKey = lon.multiply(100000).round().format('%d');
+-  var latKey = lat.multiply(100000).round().format('%d');
+-  var areaKey = area.round().format('%d');
+-  var monthKey = ee.Number(anchorMonth).format('%02d');
++  // v5：服务端只负责"数字 -> 整数文本"，且统一用 %.0f。
++  // 原来的 %d / %02d / %04d 对 double 有触发 Java Formatter 异常的风险
++  // （GEE 的 Number.format 遵循 Java Formatter 语义，%d 只接受整数类型）；
++  // 而 YEAR / month 本来就是本地 JS 数字，直接拼字符串最稳。
++  var lonKey = lon.multiply(100000).round().format('%.0f');
++  var latKey = lat.multiply(100000).round().format('%.0f');
++  var areaKey = area.round().format('%.0f');
++  var monthKey = anchorMonth < 10 ? '0' + anchorMonth : '' + anchorMonth;
+ 
+   var patchId = ee.String('P')
+-    .cat(ee.Number(YEAR).format('%04d'))
++    .cat('' + YEAR)
+     .cat('_M')
+@@ -522,2 +629,28 @@ for (var month = 1; month <= 12; month++) {
+ 
++  // v5：先算清"这个月研究区内到底有没有 MCD 过火像元"，没有就整月跳过。
++  // 这一步用 getInfo() 做客户端阻塞判断，换来的加速远超这点开销：
++  // 空月份可以直接省掉 2 次 Landsat 合成 + 1 次 reduceToVectors。
++  var monthSeedCount = ee.Number(
++    mcdSeed.selfMask().reduceRegion({
++      reducer: ee.Reducer.count(),
++      geometry: studyArea,
++      scale: 500,
++      maxPixels: 1e9,
++      tileScale: 4
++    }).get('mcd_seed', 0)
++  ).getInfo();
++
++  if (SKIP_EMPTY_MONTHS && monthSeedCount === 0) {
++    print('月份 ' + month + '：研究区内无 MCD 过火像元，整月跳过。');
++    allAuditRows.push(
++      ee.Feature(null, {
++        year: YEAR,
++        fire_month: month,
++        mcd_seed_pixel_count: 0,
++        skipped_empty_month: true
++      })
++    );
++    continue;
++  }
++
+   // Use current month +/- one neighboring month as event-support context.
+@@ -539,3 +672,9 @@ for (var month = 1; month <= 12; month++) {
+   // MCD only defines the local search domain.
++  //
++  // v5 性能修正：先 clip 再 focalMax。
++  // 原写法是"先在全球 MCD64A1 上做形态学膨胀，最后才 clip"。
++  // GEE 不会把 clip 下推到 focal 之前，而 MCD64A1 是全球 500 m 影像，
++  // 于是每个月都在整幅全球影像上做 1500 m 半径的 focalMax —— 算力爆炸的主因之一。
+   var searchZone = eventSupportSeed
++    .clip(studyArea.buffer(MCD_CONTEXT_BUFFER_M))
+     .focalMax(MCD_CONTEXT_BUFFER_M, 'circle', 'meters', 1)
+@@ -583,6 +722,24 @@ for (var month = 1; month <= 12; month++) {
+ 
+-  qcCandidateImages.push(
+-    candidate30.rename('candidate_m' + (month < 10 ? '0' + month : month))
++  // v5：区内候选像元总数。用来和"各斑块像元总数"对账，
++  // 特别是 VECTOR_ZONE='mcd_support' 时确认没有把小火斑悄悄漏掉。
++  // 它是惰性的：只有打印/导出月度审计表时才会真正计算。
++  var candidatePixelCount = ee.Number(
++    candidate.selfMask().reduceRegion({
++      reducer: ee.Reducer.count(),
++      geometry: studyArea,
++      scale: LANDSAT_SCALE_M,
++      crs: ANALYSIS_CRS,
++      maxPixels: 1e9,
++      tileScale: 4
++    }).get('burn_candidate', 0)
+   );
+ 
++  // v5：注意！要进 ImageCollection 做并集(max) 的影像必须用**同一个波段名**，
++  // 否则会报：
++  //   Expected a homogeneous image collection, but an image with incompatible
++  //   bands was encountered: First image type: 1 bands ([candidate_m02]).
++  // 原脚本给每个月起了 candidate_m02 / candidate_m03 ... 的名字，正好踩这个坑。
++  // 想单独看某个月，在 Map.addLayer 的时候再 rename 即可。
++  qcCandidateImages.push(candidate30.rename('candidate'));
++
+   // Boundary-evidence rasters for patch summaries.
+@@ -611,2 +768,10 @@ for (var month = 1; month <= 12; month++) {
+ 
++  // v5：矢量化范围。
++  // 原写法 geometry: studyArea 会在整个矩形上按 30 m 逐像元扫描做矢量化，
++  // 无论里面有没有火。TEST_MODE 是 3°（约 1.1e8 像元/月），
++  // 正式模式全中国约 1e10 像元/月 —— 这个量级在任何交互环境里都跑不动。
++  var vectorZone = (VECTOR_ZONE === 'mcd_support')
++    ? searchZone.selfMask().geometry(100, ANALYSIS_CRS)
++    : studyArea;
++
+   var rawMonthlyPatches = candidate30
+@@ -615,3 +780,3 @@ for (var month = 1; month <= 12; month++) {
+     .reduceToVectors({
+-      geometry: studyArea,
++      geometry: vectorZone,
+       scale: LANDSAT_SCALE_M,
+@@ -621,4 +786,5 @@ for (var month = 1; month <= 12; month++) {
+       labelProperty: 'patch_label',
++      // 保持 false：宁可让它明确报错，也不要像 bestEffort=true 那样悄悄降分辨率
+       bestEffort: false,
+-      maxPixels: 1e13,
++      maxPixels: MAX_PIXELS_VECTOR,
+       tileScale: 4,
+@@ -631,6 +797,9 @@ for (var month = 1; month <= 12; month++) {
+ 
+-  var enrichedMonthly = rawMonthlyPatches.map(function(feature) {
++  // v5：两段式 map。
++  // 第一段只算几何属性（area / perimeter，几乎免费），并立刻按面积门槛过滤；
++  // 第二段才对留下的斑块做那些昂贵的逐斑块 reduceRegion。
++  // 原写法把面积过滤放在全部 reduceRegion 之后，等于给 1 ha 以下的碎斑块
++  // 也逐个做了 8 次 reduceRegion —— 算力被浪费掉的主因。
++  var geomProps = rawMonthlyPatches.map(function(feature) {
+     var geom = feature.geometry();
+-
+-    // Geometry.
+     var area = geom.area(1);
+@@ -638,9 +807,35 @@ for (var month = 1; month <= 12; month++) {
+ 
+-    var compactness = ee.Number(4 * Math.PI)
+-      .multiply(area)
+-      .divide(ee.Number(perimeter).pow(2));
++    return feature.set({
++      patch_area_m2: area,
++      patch_perimeter_m: perimeter,
++      compactness_4piA_P2: ee.Number(4 * Math.PI)
++        .multiply(area)
++        .divide(ee.Number(perimeter).pow(2)),
++      shape_index_P2_4piA: ee.Number(perimeter)
++        .pow(2)
++        .divide(ee.Number(area).multiply(4 * Math.PI))
++    });
++  });
+ 
+-    var shapeIndex = ee.Number(perimeter)
+-      .pow(2)
+-      .divide(ee.Number(area).multiply(4 * Math.PI));
++  // 过 1 ha 面积门槛后的完整集合（审计对照用，不封顶）
++  var areaFilteredAll = EARLY_AREA_FILTER
++    ? geomProps.filter(ee.Filter.gte('patch_area_m2', MIN_REGISTRY_PATCH_AREA_M2))
++    : geomProps;
++
++  // v5 QC 护栏：只把前 N 个斑块送进昂贵富集（0 = 不封顶）。
++  // 注意 afterMcd / afterAnchor / finalMonthly 都是从这个封顶后的集合算出来的，
++  // 因此它们的计数 <= QC_MAX_PATCHES_PER_MONTH；完整数量看审计字段
++  // after_area_filter_all。
++  var areaFiltered = areaFilteredAll;
++  if (QC_MAX_PATCHES_PER_MONTH > 0) {
++    print('月份 ' + month + '：QC 护栏生效，只富集前 ' + QC_MAX_PATCHES_PER_MONTH +
++      ' 个斑块（完整数量见审计字段 after_area_filter_all）。');
++    areaFiltered = areaFilteredAll.limit(QC_MAX_PATCHES_PER_MONTH);
++  }
++
++  var enrichedMonthly = areaFiltered.map(function(feature) {
++    var geom = feature.geometry();
++
++    // 面积/周长/形状指标已在第一段算好并保留在属性里
++    var area = ee.Number(feature.get('patch_area_m2'));
+ 
+@@ -838,7 +1033,4 @@ for (var month = 1; month <= 12; month++) {
+ 
+-      patch_area_m2: area,
++      // patch_area_m2 / patch_perimeter_m / 形状指标已在第一段写入，这里不重复
+       patch_area_ha: ee.Number(area).divide(10000),
+-      patch_perimeter_m: perimeter,
+-      compactness_4piA_P2: compactness,
+-      shape_index_P2_4piA: shapeIndex,
+ 
+@@ -876,3 +1068,4 @@ for (var month = 1; month <= 12; month++) {
+       registry_min_area_m2: MIN_REGISTRY_PATCH_AREA_M2,
+-      analysis_crs: ANALYSIS_CRS,
++      // v5：属性必须是字符串，不能塞投影对象
++      analysis_crs: ANALYSIS_CRS_NAME,
+       analysis_scale_m: LANDSAT_SCALE_M
+@@ -887,5 +1080,9 @@ for (var month = 1; month <= 12; month++) {
+ 
+-  var afterArea = enrichedMonthly.filter(
+-    ee.Filter.gte('patch_area_m2', MIN_REGISTRY_PATCH_AREA_M2)
+-  );
++  // v5：EARLY_AREA_FILTER=true 时面积门槛已经在 map 之前下推，
++  // 这里保留变量只是为了让审计字段 after_area_filter 维持原有语义。
++  var afterArea = EARLY_AREA_FILTER
++    ? enrichedMonthly
++    : enrichedMonthly.filter(
++        ee.Filter.gte('patch_area_m2', MIN_REGISTRY_PATCH_AREA_M2)
++      );
+ 
+@@ -895,4 +1092,7 @@ for (var month = 1; month <= 12; month++) {
+ 
++  // v5：anchor_month_match / temporal_coherent 是用 ee.Number.gt / .and 算出来的
++  // 0/1（Number，不是 boolean）。过滤时必须拿数字比，不能拿 true/false 比：
++  // 拿 boolean 比会"静默地一个斑块都留不下"，不报错，但结果全空。
+   var afterAnchor = HARD_FILTER_ANCHOR_MONTH
+-    ? afterMcd.filter(ee.Filter.eq('anchor_month_match', true))
++    ? afterMcd.filter(ee.Filter.eq('anchor_month_match', 1))
+     : afterMcd;
+@@ -900,3 +1100,3 @@ for (var month = 1; month <= 12; month++) {
+   var finalMonthly = HARD_FILTER_TEMPORAL_COHERENCE
+-    ? afterAnchor.filter(ee.Filter.eq('temporal_coherent', true))
++    ? afterAnchor.filter(ee.Filter.eq('temporal_coherent', 1))
+     : afterAnchor;
+@@ -909,15 +1109,4 @@ for (var month = 1; month <= 12; month++) {
+ 
+-  var seedCountDictMonth = mcdSeed
+-    .selfMask()
+-    .reduceRegion({
+-      reducer: ee.Reducer.count(),
+-      geometry: studyArea,
+-      scale: 500,
+-      maxPixels: 1e9,
+-      tileScale: 4
+-    });
+-
+-  var seedCountMonth = ee.Number(
+-    ee.Dictionary(seedCountDictMonth).get('mcd_seed', 0)
+-  );
++  // v5：这个计数在循环开头已经用 monthSeedCount 算过了，不再重复一次 reduceRegion。
++  var seedCountMonth = monthSeedCount;
+ 
+@@ -937,2 +1126,3 @@ for (var month = 1; month <= 12; month++) {
+       mcd_seed_pixel_count: seedCountMonth,
++      candidate_pixel_count: candidatePixelCount,
+ 
+@@ -949,2 +1139,3 @@ for (var month = 1; month <= 12; month++) {
+       raw_monthly_components: rawMonthlyPatches.size(),
++      after_area_filter_all: areaFilteredAll.size(),
+       after_area_filter: afterArea.size(),
+@@ -962,2 +1153,6 @@ for (var month = 1; month <= 12; month++) {
+   );
++
++  // v5：每月一行进度（只印已经算好的标量，不触发额外计算）。
++  // 整年超时时，这行能立刻告诉你卡在哪个月。
++  print('月份完成：' + month + ' | 区内 MCD 火像元 ' + monthSeedCount);
+ }
+@@ -975,3 +1170,3 @@ var finalPatchCount = finalPatches.size();
+ var edgeReadyCount = finalPatches
+-  .filter(ee.Filter.eq('edge_analysis_ready', true))
++  .filter(ee.Filter.eq('edge_analysis_ready', 1))
+   .size();
+@@ -979,3 +1174,3 @@ var edgeReadyCount = finalPatches
+ var noCoreCount = finalPatches
+-  .filter(ee.Filter.eq('has_core150', false))
++  .filter(ee.Filter.eq('has_core150', 0))
+   .size();
+@@ -1010,3 +1205,13 @@ print('MONTHLY AUDIT');
+ print('============================================================');
+-print(monthlyAudit);
++if (PRINT_MONTHLY_AUDIT) {
++  print(monthlyAudit);
++  // 12 行表的列结构不一致（跳过的月份只有 4 个字段），Code Editor 只显示得出
++  // 那几列。这里单独把"有火的月份"打出来，它的列结构是完整的。
++  print('仅有效月份（列结构完整）：',
++    monthlyAudit.filter(ee.Filter.gt('mcd_seed_pixel_count', 0)));
++} else {
++  print('月度审计表被跳过（PRINT_MONTHLY_AUDIT=false）。'
++    + '原因：print 这张表会强制把整年 12 个月的计算全部跑完，'
++    + '是 Computation timed out 的第一大来源。确认管线跑通后再打开。');
++}
+ 
+@@ -1036,24 +1241,29 @@ Map.addLayer(
+ // This visual union is NOT used to construct the final polygons.
+-var qcCandidateUnion = ee.ImageCollection.fromImages(qcCandidateImages)
+-  .max()
+-  .selfMask();
+-
+-Map.addLayer(
+-  qcCandidateUnion,
+-  {palette: ['ff0000']},
+-  'Monthly Landsat candidates - visual union only',
+-  true
+-);
++//
++// v5：这一层会把 12 个月的 Landsat 合成全部重算一遍，是浏览器端最容易
++// 报 "Layer error: Computation timed out" 的地方，所以加了开关。
++if (ADD_QC_LAYERS) {
++  var qcCandidateUnion = ee.ImageCollection.fromImages(qcCandidateImages)
++    .max()
++    .selfMask();
+ 
+-if (TEST_MODE) {
+   Map.addLayer(
+-    finalPatches.style({
+-      color: '00ffff',
+-      fillColor: '00000000',
+-      width: 2
+-    }),
+-    {},
+-    'Final anchor-month event patch boundaries',
++    qcCandidateUnion,
++    {palette: ['ff0000']},
++    'Monthly Landsat candidates - visual union only',
+     true
+   );
++
++  if (TEST_MODE) {
++    Map.addLayer(
++      finalPatches.style({
++        color: '00ffff',
++        fillColor: '00000000',
++        width: 2
++      }),
++      {},
++      'Final anchor-month event patch boundaries',
++      true
++    );
++  }
+ }
