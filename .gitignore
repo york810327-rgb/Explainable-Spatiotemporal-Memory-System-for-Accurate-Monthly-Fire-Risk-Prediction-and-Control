@@ -1,3 +1,5 @@
+_dsh_tmp/
 __pycache__/
 *.py[cod]
 .pytest_cache/
+*.pyc

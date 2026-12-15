@@ -1,0 +1,33 @@
+// 由 p2_event_select.py 自动生成；火月需先用 v9 的 T1（mcd_counts）确认，
+// 这里默认 [3, 4]（春季火），若 T1 显示别的月份请改。
+var EVENTS = [
+  { year: 2011, lon: 134.5, lat: 49.5, months: [3, 4] },   // EV2011_134_49  2295 km²
+  { year: 2005, lon: 131.5, lat: 49.5, months: [3, 4] },   // EV2005_131_49  1678 km²
+  { year: 2014, lon: 119.5, lat: 52.5, months: [3, 4] },   // EV2014_119_52  1330 km²
+  { year: 2003, lon: 128.5, lat: 49.5, months: [3, 4] },   // EV2003_128_49  1062 km²
+  { year: 2010, lon: 104.5, lat: 25.5, months: [3, 4] },   // EV2010_104_25  851 km²
+  { year: 2008, lon: 122.5, lat: 49.5, months: [3, 4] },   // EV2008_122_49  825 km²
+  { year: 2010, lon: 101.5, lat: 22.5, months: [3, 4] },   // EV2010_101_22  809 km²
+  { year: 2004, lon: 98.5, lat: 22.5, months: [3, 4] },   // EV2004_98_22  809 km²
+  { year: 2008, lon: 113.5, lat: 25.5, months: [3, 4] },   // EV2008_113_25  675 km²
+  { year: 2001, lon: 98.5, lat: 22.5, months: [3, 4] },   // EV2001_98_22  629 km²
+  { year: 2006, lon: 125.5, lat: 49.5, months: [3, 4] },   // EV2006_125_49  480 km²
+  { year: 2007, lon: 116.5, lat: 22.5, months: [3, 4] },   // EV2007_116_22  479 km²
+  { year: 2007, lon: 101.5, lat: 22.5, months: [3, 4] },   // EV2007_101_22  431 km²
+  { year: 2004, lon: 128.5, lat: 49.5, months: [3, 4] },   // EV2004_128_49  429 km²
+  { year: 2013, lon: 134.5, lat: 46.5, months: [3, 4] },   // EV2013_134_46  428 km²
+  { year: 2002, lon: 128.5, lat: 49.5, months: [3, 4] },   // EV2002_128_49  425 km²
+  { year: 2010, lon: 128.5, lat: 49.5, months: [3, 4] },   // EV2010_128_49  425 km²
+  { year: 2003, lon: 134.5, lat: 46.5, months: [3, 4] },   // EV2003_134_46  413 km²
+  { year: 2014, lon: 101.5, lat: 22.5, months: [3, 4] },   // EV2014_101_22  410 km²
+  { year: 2004, lon: 101.5, lat: 22.5, months: [3, 4] },   // EV2004_101_22  393 km²
+  { year: 2012, lon: 98.5, lat: 22.5, months: [3, 4] },   // EV2012_98_22  387 km²
+  { year: 2009, lon: 119.5, lat: 28.5, months: [3, 4] },   // EV2009_119_28  379 km²
+  { year: 2008, lon: 122.5, lat: 46.5, months: [3, 4] },   // EV2008_122_46  376 km²
+  { year: 2004, lon: 113.5, lat: 28.5, months: [3, 4] },   // EV2004_113_28  362 km²
+  { year: 2009, lon: 128.5, lat: 46.5, months: [3, 4] },   // EV2009_128_46  361 km²
+  { year: 2011, lon: 122.5, lat: 49.5, months: [3, 4] },   // EV2011_122_49  360 km²
+  { year: 2010, lon: 104.5, lat: 22.5, months: [3, 4] },   // EV2010_104_22  311 km²
+  { year: 2008, lon: 119.5, lat: 25.5, months: [3, 4] },   // EV2008_119_25  307 km²
+  { year: 2003, lon: 101.5, lat: 22.5, months: [3, 4] }   // EV2003_101_22  306 km²
+];
