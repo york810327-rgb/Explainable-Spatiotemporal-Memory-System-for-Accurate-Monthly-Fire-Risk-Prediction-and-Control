@@ -1,0 +1,5 @@
+year,fire_month,mcd_forest_cells,mcd_km2,candidate_pixels,candidate_km2,area_ratio,ratio_in_target,despeckled_pixels,despeckled_km2,baseline_scenes,post_scenes,baseline_start,post_start
+2003,2,0,0.0,0,0.0,0.0,0,0,0.0,13,14,2002-03-31,2003-03-31
+2003,3,88,22.0,19,0.0171,7.772727272727273E-4,0,6,0.0054,16,16,2002-05-01,2003-05-01
+2003,4,0,0.0,0,0.0,0.0,0,0,0.0,18,16,2002-05-31,2003-05-31
+2003,5,0,0.0,0,0.0,0.0,0,0,0.0,16,16,2002-07-01,2003-07-01

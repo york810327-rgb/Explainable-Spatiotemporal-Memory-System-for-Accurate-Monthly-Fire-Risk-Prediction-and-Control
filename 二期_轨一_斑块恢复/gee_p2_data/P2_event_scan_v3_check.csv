@@ -1,0 +1,2 @@
+grid_cells,cell_deg,agg_scale_m,year_start,year_end,years,rows_before_filter,rows_after_filter,note
+143,3,11000,2001,2014,14,2002,258,rows_after_filter=0 说明没扫到火；rows_before_filter=0 说明脚本有错
