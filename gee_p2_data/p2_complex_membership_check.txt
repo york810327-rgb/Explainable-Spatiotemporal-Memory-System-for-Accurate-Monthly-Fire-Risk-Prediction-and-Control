@@ -1,0 +1,5 @@
+有火子格 528 个（按 年×行×列 去重）
+BFS 复算火场数：80（应等于 80）
+已交付火场表 key 数：80（重复 key 0）
+写出 gee_p2_data/p2_complex_subcells.csv：528 行，80 个火场
+核对通过：80 个火场的子格数与 p2_fire_complexes.csv 完全一致

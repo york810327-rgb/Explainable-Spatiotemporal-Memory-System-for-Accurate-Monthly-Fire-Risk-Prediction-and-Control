@@ -17,17 +17,39 @@ P2 / 轨一 —— 任务 2（恢复曲线，方法 B 的 DiD 版）+ 任务 3�
   gee_p2_data/p2_candidate_table.csv     任务 3 的候选事件表
 """
 
+import argparse
 import os
 import numpy as np
 import pandas as pd
 from PIL import Image, ImageDraw, ImageFont
 
 DATA = "gee_p2_data"
-PIX = os.path.join(DATA, "P2_30m_2003_BLK1305_475_pixels_2003.csv")
+
+# v10 事件支持：--event EV2007_101_22 时读该事件的 pixels 表、写该事件专属输出；
+# 不传参则保持 2003 老流程与老文件名。
+_ap = argparse.ArgumentParser(description="P2 恢复曲线（DiD）+ 候选事件表")
+_ap.add_argument("--event", default=None,
+                 help="事件号，如 EV2007_101_22；给出时读写该事件专属文件并跳过任务3")
+_ap.add_argument("--prefix", default=None, help="GEE 导出文件名前缀")
+_ap.add_argument("--year", type=int, default=None, help="火年（默认从 event 解析，或 2003）")
+_ap.add_argument("--label", default=None, help="报告中显示的事件名（默认事件号/2003 黑龙江东部）")
+_ARGS, _ = _ap.parse_known_args()
+EVENT = _ARGS.event
+if EVENT:
+    _PREFIX = _ARGS.prefix or f"P2_30m_{EVENT}"
+    _YEAR = _ARGS.year or int(EVENT[2:6])
+    PIX = os.path.join(DATA, f"{_PREFIX}_pixels_{_YEAR}.csv")
+    OUT_CSV = os.path.join(DATA, f"p2_recovery_did_{EVENT}.csv")
+    OUT_TXT = os.path.join(DATA, f"p2_recovery_did_{EVENT}.txt")
+    FIG = os.path.join(DATA, f"fig3_recovery_did_{EVENT}.png")
+    EVENT_LABEL = _ARGS.label or EVENT
+else:
+    PIX = os.path.join(DATA, "P2_30m_2003_BLK1305_475_pixels_2003.csv")
+    OUT_CSV = os.path.join(DATA, "p2_recovery_did.csv")
+    OUT_TXT = os.path.join(DATA, "p2_recovery_did.txt")
+    FIG = os.path.join(DATA, "fig3_recovery_did.png")
+    EVENT_LABEL = _ARGS.label or "2003 黑龙江东部事件"
 CAND = os.path.join(DATA, "p2_event_candidates.csv")
-OUT_CSV = os.path.join(DATA, "p2_recovery_did.csv")
-OUT_TXT = os.path.join(DATA, "p2_recovery_did.txt")
-FIG = os.path.join(DATA, "fig3_recovery_did.png")
 OUT_CAND = os.path.join(DATA, "p2_candidate_table.csv")
 
 YEARS = ["nbr_m1", "nbr_p0", "nbr_p1", "nbr_p2", "nbr_p3", "nbr_p4", "nbr_p5"]
@@ -59,7 +81,7 @@ def task2():
     log("=" * 88)
     log("任务 2：恢复曲线（方法 B / 差值中的差值 DiD）")
     log("=" * 88)
-    log(f"火烧像元 {len(fire):,}　对照像元 {len(ctrl):,}（2003 黑龙江东部事件）")
+    log(f"火烧像元 {len(fire):,}　对照像元 {len(ctrl):,}（{EVENT_LABEL}）")
     log("")
     log("%-10s %10s %10s %12s %12s" % ("时间点", "火烧均值", "对照均值", "火相对火前", "DiD"))
     log("-" * 88)
@@ -107,8 +129,9 @@ def task2():
     W, H = 1500, 1050
     img = Image.new("RGB", (W, H), "white")
     dr = ImageDraw.Draw(img)
-    dr.text((W // 2, 34), "图 3  火后 NBR 恢复轨迹（方法 B：扣除火前差异的 DiD）",
-            font=font(30), fill="#1F3864", anchor="mm")
+    _title = ("图 3  火后 NBR 恢复轨迹（方法 B：扣除火前差异的 DiD）"
+              + (f"　{EVENT_LABEL}" if EVENT else ""))
+    dr.text((W // 2, 34), _title, font=font(30), fill="#1F3864", anchor="mm")
 
     LX, RX = 150, 150
     x0, x1 = LX, W - RX
@@ -125,11 +148,20 @@ def task2():
 
     # 上面板：NBR
     t1, b1 = 110, 560
-    draw_axis(t1, b1, 0.15, 0.75, "NBR")
+    if EVENT:
+        # 新事件的 NBR 量级可能不在 0.15-0.75，按数据自适应
+        _nbr = np.concatenate([df.fire_mean.to_numpy(float), df.ctrl_mean.to_numpy(float)])
+        nlo = max(0.0, np.floor((_nbr.min() - 0.05) * 20) / 20)
+        nhi = min(1.0, np.ceil((_nbr.max() + 0.05) * 20) / 20)
+        if nhi - nlo < 0.2:
+            nhi = nlo + 0.2
+    else:
+        nlo, nhi = 0.15, 0.75
+    draw_axis(t1, b1, nlo, nhi, "NBR")
     step = (x1 - x0) / (len(YEARS) - 1)
 
     def ptN(i, v):
-        return (x0 + step * i, b1 - (b1 - t1) * (v - 0.15) / 0.60)
+        return (x0 + step * i, b1 - (b1 - t1) * (v - nlo) / (nhi - nlo))
 
     for col, color in [("ctrl_mean", "#A6A6A6"), ("fire_mean", "#C00000")]:
         vals = df[col].to_numpy(float)
@@ -141,7 +173,11 @@ def task2():
 
     # 下面板：DiD（单独一轴）
     t2, b2 = 640, 940
-    dlo, dhi = -0.40, 0.06
+    if EVENT:
+        dlo = min(-0.05, float(np.floor((did.min() - 0.03) * 20) / 20))
+        dhi = max(0.02, float(np.ceil((max(0.0, did.max()) + 0.03) * 20) / 20))
+    else:
+        dlo, dhi = -0.40, 0.06
     draw_axis(t2, b2, dlo, dhi, "DiD", n_grid=4)
 
     def ptD(i, v):
@@ -159,9 +195,15 @@ def task2():
     for i, lab in enumerate(LABELS):
         dr.text((x0 + step * i, b2 + 30), lab, font=font(20), fill="#333", anchor="mm")
 
-    dr.text((W // 2, H - 26),
-            "火后当年 DiD = −0.359；第 1 年即回到 −0.009（98%）；第 2–5 年在 ±0.017 内波动，无单调收缩",
-            font=font(19), fill="#555", anchor="mm")
+    if EVENT:
+        p0v, p1v = float(did[1]), float(did[2])
+        pct = ("%.0f%%" % (100 * (1 - p1v / p0v))) if p0v < 0 else "—"
+        rest = did[3:]
+        footer = ("火后当年 DiD = %+.3f；第 1 年 = %+.3f（%s）；第 2–5 年 %+.3f ~ %+.3f"
+                  % (p0v, p1v, pct, float(rest.min()), float(rest.max())))
+    else:
+        footer = "火后当年 DiD = −0.359；第 1 年即回到 −0.009（98%）；第 2–5 年在 ±0.017 内波动，无单调收缩"
+    dr.text((W // 2, H - 26), footer, font=font(19), fill="#555", anchor="mm")
     img.save(FIG)
     log("")
     log(f"图已保存 -> {FIG}")
@@ -225,7 +267,8 @@ def task3():
 
 if __name__ == "__main__":
     task2()
-    task3()
+    if EVENT is None:
+        task3()
     with open(OUT_TXT, "w", encoding="utf-8") as fh:
         fh.write("\n".join(_lines))
     print(f"\n报告 -> {OUT_TXT}")

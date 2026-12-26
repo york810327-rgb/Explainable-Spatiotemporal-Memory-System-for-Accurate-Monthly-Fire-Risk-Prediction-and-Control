@@ -3,3 +3,6 @@ _dsh_tmp/
 __pycache__/
 P2_交付包_20261025/
 *.pyc
+_tmp_test/
+*.before_*.docx
+*_TEST.*

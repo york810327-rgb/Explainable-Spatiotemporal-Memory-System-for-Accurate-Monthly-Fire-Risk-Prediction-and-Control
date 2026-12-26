@@ -1,0 +1,9 @@
+date,script,task_name,duration_min,eecu_seconds,status,notes
+2026-12-26,gee_p2_quota_smoke.js,P2_quota_smoke,,,,待运行,配额自检；CSV 中 value 应=88；从 Tasks 面板抄耗时/EECU
+2026-12-26,gee_p2_candidate_recovery.js,P2_candidate_recovery_metrics,,,,待运行,22 主火场慢恢复预筛；可截半分批
+2026-12-26,gee_p2_candidate_recovery.js,P2_candidate_fire_months,,,,待运行,22 主火场逐月 MCD 计数
+2026-12-26,gee_p2_pixel_export_v10.js,T1 mcd_counts (per event),,,,待运行,每个事件 12 行；确认火月
+2026-12-26,gee_p2_pixel_export_v10.js,T2 audit (per event),,,,待运行,每月提取质量
+2026-12-26,gee_p2_pixel_export_v10.js,T3 pixels (per event),,,,待运行,像元主表（fire+control）
+2026-12-26,gee_p2_pixel_export_v10.js,T4 mcd_pixels (per event),,,,待运行,500 m MCD 过火像元
+2026-12-26,gee_p2_pixel_export_v10.js,T5 climate (per event),,,,待运行,事件×年份气候表

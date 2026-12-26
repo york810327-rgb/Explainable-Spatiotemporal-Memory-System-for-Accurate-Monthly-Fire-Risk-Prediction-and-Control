@@ -19,6 +19,7 @@ P2 / 轨一 —— 本地后处理：BFS 聚类 + 斑块注册表 + 有符号边
     len(df) > 0 ；pixel_key 唯一 ；像元间距 == 30.0 ± 0.1 m ；lon/lat 与 pixel_key 互咬
 """
 
+import argparse
 import os
 import sys
 import numpy as np
@@ -26,9 +27,26 @@ import pandas as pd
 
 # ----------------------------------------------------------------------------- 参数
 DATA_DIR = "gee_p2_data"
-PREFIX = "P2_30m_2003_BLK1305_475"
-PIXELS_CSV = f"{PREFIX}_pixels_2003.csv"
-MCD_CSV = f"{PREFIX}_mcd_pixels_2003.csv"
+
+# v10 事件导出支持：--event EV2007_101_22 时自动用该事件的文件名与专属输出；
+# 不传参则保持 2003 老流程，读写与原来完全一致。
+_ap = argparse.ArgumentParser(description="P2 本地后处理（BFS + 斑块注册表 + 边缘距离）")
+_ap.add_argument("--event", default=None,
+                 help="事件号，如 EV2007_101_22；给出时读写该事件专属文件")
+_ap.add_argument("--prefix", default=None,
+                 help="GEE 导出文件名前缀（默认 P2_30m_<event> 或 2003 老前缀）")
+_ap.add_argument("--year", type=int, default=None,
+                 help="火年（默认从 event 解析，或 2003）")
+_ARGS, _ = _ap.parse_known_args()
+EVENT = _ARGS.event
+if EVENT:
+    PREFIX = _ARGS.prefix or f"P2_30m_{EVENT}"
+    YEAR = _ARGS.year or int(EVENT[2:6])
+else:
+    PREFIX = _ARGS.prefix or "P2_30m_2003_BLK1305_475"
+    YEAR = _ARGS.year or 2003
+PIXELS_CSV = f"{PREFIX}_pixels_{YEAR}.csv"
+MCD_CSV = f"{PREFIX}_mcd_pixels_{YEAR}.csv"
 
 CELL_M = 30.0                 # Landsat 像元边长（米）
 PIXEL_AREA_HA = (CELL_M * CELL_M) / 10000.0   # 0.09 ha
@@ -39,9 +57,14 @@ CORE_M = 150.0                # 内缩距离
 MCD_BUFFER_M = 300.0          # 斑块取 MCD 时间证据时的缓冲半径
 DOY_SPAN_MAX = 45             # 事件时间跨度上限（p90 - p10）
 
-OUT_REGISTRY = os.path.join(DATA_DIR, "p2_patch_registry.csv")
-OUT_MASTER = os.path.join(DATA_DIR, "p2_pixel_master.csv")
-OUT_SUMMARY = os.path.join(DATA_DIR, "p2_build_summary.txt")
+if EVENT:
+    OUT_REGISTRY = os.path.join(DATA_DIR, f"p2_patch_registry_{EVENT}.csv")
+    OUT_MASTER = os.path.join(DATA_DIR, f"p2_pixel_master_{EVENT}.csv")
+    OUT_SUMMARY = os.path.join(DATA_DIR, f"p2_build_summary_{EVENT}.txt")
+else:
+    OUT_REGISTRY = os.path.join(DATA_DIR, "p2_patch_registry.csv")
+    OUT_MASTER = os.path.join(DATA_DIR, "p2_pixel_master.csv")
+    OUT_SUMMARY = os.path.join(DATA_DIR, "p2_build_summary.txt")
 
 NEIGHBORS8 = [(-1, -1), (-1, 0), (-1, 1),
               (0, -1), (0, 1),
@@ -66,6 +89,7 @@ def die(msg):
 log("=" * 78)
 log("P2 本地后处理：BFS 聚类 + 斑块注册表 + 有符号边缘距离")
 log("=" * 78)
+log(f"事件：{EVENT or PREFIX}　火年：{YEAR}　输入：{PIXELS_CSV}")
 
 pix_path = os.path.join(DATA_DIR, PIXELS_CSV)
 mcd_path = os.path.join(DATA_DIR, MCD_CSV)
@@ -78,6 +102,14 @@ log("  pixel_class 分组：" + str(px.pixel_class.value_counts().to_dict()))
 
 fire = px[px.pixel_class == "fire"].copy()
 ctrl = px[px.pixel_class == "control"].copy()
+
+# 单一火月硬门槛：v10 的 months 若填了多个月，同一空间像元可能以不同 fire_month
+# 导出两次（pixel_key 不同）。BFS 用 (ix,iy) 网格索引，会把它压成一个格子，面积虚高。
+if len(fire):
+    _dup = int(fire.groupby(["x_m", "y_m"]).size().max())
+    if _dup > 1:
+        die(f"同一空间像元出现 {_dup} 次（多火月重复行）。请把 v10 的 months 改成单一主火月，"
+            f"或先在导出表按 (x_m, y_m) 去重（保留哪个月需先定口径）。")
 
 # --------------------------------------------------------------------- 组会硬断言
 log("")
@@ -249,8 +281,10 @@ log("-" * 78)
 log("【事件时间证据（MCD 燃烧日）】")
 log("-" * 78)
 
+mcd_km2 = 22.0
 if os.path.exists(mcd_path):
     mcd = pd.read_csv(mcd_path)
+    mcd_km2 = len(mcd) * 0.25
     log(f"  MCD 过火像元：{len(mcd):,} 个；燃烧日 {mcd.burn_date.min()} ~ {mcd.burn_date.max()}")
 
     # 统一到同一个"局部米制"平面：以研究块中心为原点，用经纬度换算。
@@ -357,8 +391,8 @@ log("")
 log("-" * 78)
 log("【结论】")
 log("-" * 78)
-log(f"  候选面积 {len(fire)*PIXEL_AREA_HA/100:.2f} km²（MCD 过火 22.0 km²，比值 "
-    f"{len(fire)*PIXEL_AREA_HA/100/22.0:.2f}）")
+log(f"  候选面积 {len(fire)*PIXEL_AREA_HA/100:.2f} km²（MCD 过火 {mcd_km2:.1f} km²，比值 "
+    f"{len(fire)*PIXEL_AREA_HA/100/mcd_km2:.2f}）")
 log(f"  dnbr 中位 {fire.dnbr.median():.3f}（阈值 0.30）")
 log(f"  斑块 {len(reg)} 个，中位面积 {reg.area_ha.median():.2f} ha，最大 {reg.area_ha.max():.2f} ha")
 log(f"  核心像元 {int(fire.is_core150.sum())} 个（占 {core_share*100:.1f}%）")
