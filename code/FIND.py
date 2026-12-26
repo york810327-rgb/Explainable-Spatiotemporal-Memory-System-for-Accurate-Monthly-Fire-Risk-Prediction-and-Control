@@ -69,6 +69,6 @@ print("\n🚨 官方标准 - 各生态区预警盲区（漏报）数量统计：
 print(blind_spot_counts)
 
 # 把盲区数据保存下来
-output_path = "../../data/processed/p3_100km_blind_spots_official.csv"
+output_path = "../data/p3_100km_blind_spots_official.csv"
 blind_spots.to_csv(output_path, index=False)
 print(f"✅ 官方盲区明细已保存至 {output_path}")
