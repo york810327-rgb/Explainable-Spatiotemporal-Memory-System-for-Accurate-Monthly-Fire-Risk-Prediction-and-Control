@@ -1,4 +1,11 @@
-"""Prior-probability correction for probabilities from sampled case-control data."""
+"""Prior-probability correction for balanced training samples.
+
+The input probability is learned from a sampled training distribution (locked at
+1:1 positive:negative for this project). ``real_prevalence`` must come from an
+independent natural grid-month population, never from the balanced training,
+calibration, or final test sample. This correction assumes prior-probability
+shift: class-conditional predictor distributions are otherwise comparable.
+"""
 
 from __future__ import annotations
 
@@ -30,12 +37,18 @@ def correct_prior_probability(
     real_prevalence: float,
     epsilon: float = 1e-12,
 ):
-    """Convert sampled-data probabilities to a specified real-world prevalence.
+    """Convert training-sample probabilities to an independent natural prior.
 
     Formula:
         logit(p_real) = logit(p_model)
-                        + logit(real_prevalence)
+                        + logit(independent_natural_prevalence)
                         - logit(sample_prevalence)
+
+    Project usage: ``sample_prevalence=0.5`` for 1:1 training sampling. The
+    independent natural prevalence must be estimated from eligible grid-months
+    with positive/ reliable-negative labels; incomplete non-detections remain
+    unknown and must be reported separately. Do not estimate it from this
+    balanced sample or from the calibration/final-test outcomes.
     """
     sample_prevalence = _check_prior(sample_prevalence, "sample_prevalence")
     real_prevalence = _check_prior(real_prevalence, "real_prevalence")

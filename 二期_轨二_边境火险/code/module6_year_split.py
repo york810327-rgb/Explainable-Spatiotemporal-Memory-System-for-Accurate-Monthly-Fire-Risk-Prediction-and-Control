@@ -9,9 +9,9 @@ from typing import Iterable
 import pandas as pd
 
 
-DEFAULT_TRAIN_YEARS = tuple(range(2015, 2022))
-DEFAULT_VALIDATION_YEARS = (2022,)
-DEFAULT_TEST_YEARS = (2023, 2024)
+DEFAULT_TRAIN_YEARS = tuple(range(2015, 2019))
+DEFAULT_VALIDATION_YEARS = tuple(range(2019, 2022))
+DEFAULT_TEST_YEARS = tuple(range(2022, 2025))
 
 
 def parse_year_spec(value: str) -> tuple[int, ...]:
@@ -101,9 +101,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", required=True)
     parser.add_argument("--output", required=True)
-    parser.add_argument("--train-years", default="2015-2021")
-    parser.add_argument("--validation-years", default="2022")
-    parser.add_argument("--test-years", default="2023-2024")
+    parser.add_argument("--train-years", default="2015-2018")
+    parser.add_argument("--validation-years", default="2019-2021")
+    parser.add_argument("--test-years", default="2022-2024")
     args = parser.parse_args()
 
     frame = pd.read_csv(args.input)

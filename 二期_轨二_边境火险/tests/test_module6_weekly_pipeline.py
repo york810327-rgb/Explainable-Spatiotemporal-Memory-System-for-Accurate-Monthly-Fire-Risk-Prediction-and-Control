@@ -91,8 +91,8 @@ class YearSplitTests(unittest.TestCase):
     def test_default_assignment(self):
         frame = pd.DataFrame({"year": list(range(2015, 2025)), "value": range(10)})
         result, audit = assign_year_splits(frame)
-        self.assertEqual(result.loc[result["year"] == 2021, "split_role"].iat[0], "train")
-        self.assertEqual(result.loc[result["year"] == 2022, "split_role"].iat[0], "validation")
+        self.assertEqual(result.loc[result["year"] == 2018, "split_role"].iat[0], "train")
+        self.assertEqual(result.loc[result["year"] == 2021, "split_role"].iat[0], "validation")
         self.assertEqual(result.loc[result["year"] == 2024, "split_role"].iat[0], "test")
         self.assertTrue(audit["row_count_preserved"])
 
