@@ -7,7 +7,11 @@
 //   * REGION = 该事件主火场（main_complex）的 0.25° 子格并集
 //       —— 不是 3° 候选格，也不是矩形 bbox；子格来自 p2_complex_subcells.csv
 //   * PREFIX = P2_30m_<事件号>，如 P2_30m_EV2007_101_22
-//   * 火月 months 由 P2_candidate_fire_months 的主火月回填（未跑预筛时默认 [3,4]）
+//   * T2 audit 新增 coverage_A（MCD 覆盖率 / 查漏判，口径同 threshold_metrics_v2）：
+//       分子 |dNBR>=0.30 候选 ∧ MCD 森林过火|、分母 |MCD 森林过火|，均在 30 m 计数
+//   * 火月 months 由 P2_candidate_fire_months 的主火月回填（未跑预筛时暂为 [3,4]）
+//       先跑慢恢复预筛并执行 p2_slow_recovery_rank.py 回填火月，再导出；
+//       未回填就直接跑可能跨月重复（本地 p2_local_build.py 会硬断言拦下）
 //
 // 【跑法】只改 EVENT_INDEX（0..17）-> Run -> Tasks 里 RUN ALL（5 个任务）
 //   T1 mcd_counts(12 行)  T2 audit  T3 pixels  T4 mcd_pixels  T5 climate
@@ -451,11 +455,20 @@ for (var fi = 0; fi < FIRE_MONTHS.length; fi++) {
   var mcdKm2 = mcdCells.multiply(0.25);
   var candKm2 = candPixels.multiply(LANDSAT_SCALE_M * LANDSAT_SCALE_M).divide(1e6);
 
+  // MCD 覆盖率（查漏判，指标 A）：与 gee_p2_threshold_metrics_v2.js 同口径，
+  //   分子/分母都在 30 m 上计数（mcdSeed 已重投影到 500 m，这里再按 30 m 统计）
+  var mcdPix30 = countAt(mcdSeed, 'mcd_seed', LANDSAT_SCALE_M, REGION);
+  var candInMcd = countAt(candidateMask.and(mcdSeed.eq(1)).rename('dnbr'), 'dnbr', LANDSAT_SCALE_M, REGION);
+  var coverageA = ee.Number(ee.Algorithms.If(mcdPix30.gt(0), candInMcd.divide(mcdPix30), 0));
+
   auditRows.push(ee.Feature(null, {
     year: YEAR, fire_month: month,
     mcd_forest_cells: mcdCells, mcd_km2: mcdKm2,
     candidate_pixels: candPixels, candidate_km2: candKm2,
     area_ratio: candKm2.divide(mcdKm2.max(0.0001)),
+    n_mcd_forest_pixels_30m: mcdPix30,
+    n_cand_inside_mcd_30m: candInMcd,
+    coverage_A: coverageA,
     despeckled_pixels: cleanPixels,
     baseline_scenes: baseline.sceneSize, post_scenes: post0.sceneSize,
     post_year_scenes_p1: yearComps[0].sceneSize,
@@ -482,6 +495,7 @@ Export.table.toDrive({
   fileFormat: 'CSV',
   selectors: ['year', 'fire_month', 'mcd_forest_cells', 'mcd_km2',
     'candidate_pixels', 'candidate_km2', 'area_ratio',
+    'n_mcd_forest_pixels_30m', 'n_cand_inside_mcd_30m', 'coverage_A',
     'despeckled_pixels', 'baseline_scenes', 'post_scenes',
     'post_year_scenes_p1', 'post_year_scenes_p5',
     'baseline_start', 'post_start']
