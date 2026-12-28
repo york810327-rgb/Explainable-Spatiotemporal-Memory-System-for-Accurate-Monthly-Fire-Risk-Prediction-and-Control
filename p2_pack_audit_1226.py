@@ -11,6 +11,7 @@ FILES = [
     "P2_审核包_任艺杰_20261221.docx",
     "gee_p2_candidate_complex.js",
     "gee_p2_candidate_metrics.js",
+    "gee_p2_mcd_coverage.js",
     "gee_p2_candidate_recovery.js",
     "gee_p2_quota_smoke.js",
     "gee_p2_event_scan_v3.js",
@@ -60,6 +61,9 @@ README = """# P2 轨一 任艺杰 审核包 2026-12-21（12-26 更新版）
   （慢恢复预筛 2 个任务）、p2_slow_recovery_rank.py（排序 + 火月回填 v10）。
 - 本地 p2_local_build.py / p2_task2_task3.py 已支持 --event，事件级后处理不再覆盖 2003 结果。
 - 新增 p2_complex_membership.py / p2_complex_subcells.csv：80 场火 → 0.25° 子格精确成员。
+- 新增 gee_p2_mcd_coverage.js：18 个正式短名单事件的 MCD 覆盖率（查漏判），
+  coverage_A = |dNBR>=0.30 候选 ∧ MCD 森林过火| / |MCD 森林过火|（30 m 计数，口径同 v10 T2 audit）；
+  29 候选该字段本轮仍为「未交」，跑完该脚本后补入短名单。
 
 ## 待办（按顺序）
 1. GEE 跑 gee_p2_quota_smoke.js，记录耗时/EECU 到 gee_p2_data/p2_quota_ledger.csv；
