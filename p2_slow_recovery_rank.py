@@ -159,7 +159,8 @@ def main():
         for v, t in zip(mvals, tot)]
     # v10 用单一主火月（本地管线只按单一火月验证过）
     df["export_month"] = np.where(dom > 0, dom, np.nan)
-    df["month_concentrated"] = (tot > 0) & (share >= 0.60)
+    # 单一主火月占比 >= 50% 视为可只取主火月导出（v10 当前只支持单月）
+    df["month_concentrated"] = (tot > 0) & (share >= 0.50)
 
     # ---------------- 排序
     df["slow_rank_29"] = np.nan
@@ -171,8 +172,9 @@ def main():
     df.loc[mf, "slow_rank_formal"] = df.loc[mf, "rec_recovery_1yr_ratio"].rank(
         method="min", ascending=True)
 
-    # 导出质量（不看恢复快慢，按数据量排序）：过跌幅/MCD/候选门槛且火月集中
-    df["export_quality_ok"] = (df["in_formal"] & df["has_fire"] & df["pass_drop"]
+    # 导出质量（不看恢复快慢）：只要求有 dNBR>=0.30 候选、MCD 格 >=50、主火月可单独导出；
+    # 不要求跌幅/恢复比过门槛（学姐口径：不按恢复快慢排除）
+    df["export_quality_ok"] = (df["in_formal"] & df["has_fire"]
                                & df["pass_cand030"] & df["pass_mcd50"]
                                & df["month_concentrated"])
     q = df[df["export_quality_ok"]].sort_values(
@@ -227,6 +229,10 @@ def main():
         log(f"  {lab:<20} 通过 {int(f[c].sum()):2d}/18")
     log(f"  四道门槛全过（慢恢复达标） {int(f.eligible_mainline.sum()):2d}/18"
         f"；参考：29 候选中 {int(df.eligible_mainline.sum())} 个")
+    if len(f):
+        _imax = f["rec_drop_m1_p0"].idxmax()
+        log(f"  正式短名单最大跌幅 {f.loc[_imax, 'rec_drop_m1_p0']:.4f}"
+            f"（{f.loc[_imax, 'event_id']}）；门槛 0.15 以上 {int(f.pass_drop.sum())} 个")
 
     slow = f[f.eligible_mainline].sort_values("rec_recovery_1yr_ratio")
     log("")

@@ -24,8 +24,9 @@ HEADER = r"""// ================================================================
 // =====================================================================================
 // 【与 v9 的区别（算法/列不变，只换事件与研究区）】
 //   * EVENTS = 18 个「独立火场候选」（p2_event_shortlist_formal.csv）
-//   * REGION = 该事件主火场（main_complex）的 0.25° 子格并集
+//   * REGION = 该事件主火场（main_complex）的 0.25° 子格并集 ∩ 中国境内（FAO/GAUL）
 //       —— 不是 3° 候选格，也不是矩形 bbox；子格来自 p2_complex_subcells.csv
+//       —— 不裁中国境内外来火会混进研究区（EV2007_101_22 主火场落在老挝）
 //   * PREFIX = P2_30m_<事件号>，如 P2_30m_EV2007_101_22
 //   * T2 audit 新增 coverage_A（MCD 覆盖率 / 查漏判，口径同 threshold_metrics_v2）：
 //       分子 |dNBR>=0.30 候选 ∧ MCD 森林过火|、分母 |MCD 森林过火|，均在 30 m 计数
@@ -117,7 +118,10 @@ var FIRE_MONTHS = EV.months;""" % (cfg.events_block(events, months), len(events)
                   "  BLOCK_LON - BLOCK_HALF_DEG, BLOCK_LAT - BLOCK_HALF_DEG,\n"
                   "  BLOCK_LON + BLOCK_HALF_DEG, BLOCK_LAT + BLOCK_HALF_DEG\n"
                   "]);")
-    new_region = ("// 主火场 = 多个 0.25° 子格的并集（不是矩形）\n"
+    new_region = ("// 中国境内裁切（FAO/GAUL，与 gee_p2_event_scan_v3.js 同口径）\n"
+                  "var CHINA = ee.FeatureCollection('FAO/GAUL/2015/level0')\n"
+                  "  .filter(ee.Filter.eq('ADM0_NAME', 'China')).geometry();\n\n"
+                  "// 主火场 = 多个 0.25° 子格的并集（不是矩形），并裁到中国境内\n"
                   "function regionOfCells(cells) {\n"
                   "  var polys = [];\n"
                   "  for (var i = 0; i < cells.length; i++) {\n"
@@ -128,7 +132,7 @@ var FIRE_MONTHS = EV.months;""" % (cfg.events_block(events, months), len(events)
                   "  }\n"
                   "  return ee.Geometry.MultiPolygon(polys);\n"
                   "}\n"
-                  "var REGION = regionOfCells(CELLS);")
+                  "var REGION = regionOfCells(CELLS).intersection(CHINA);")
     text = replace_once(text, old_region, new_region, "REGION")
 
     # 5) 审核表增加 MCD 覆盖率（查漏判）—— 口径同 gee_p2_threshold_metrics_v2.js
@@ -189,8 +193,15 @@ var FIRE_MONTHS = EV.months;""" % (cfg.events_block(events, months), len(events)
                  "  '，主火场 ' + CELLS.length + ' 个子格，火月 ' + FIRE_MONTHS.join(','));")
     text = replace_once(text, old_print, new_print, "console print")
 
-    # 6) 地图中心
+    # 6) 地图中心 + 中国边界图层（截图核查跨境用）
     text = replace_once(text, "Map.centerObject(REGION, 9);", "Map.centerObject(REGION, 10);", "Map.centerObject")
+    text = replace_once(
+        text,
+        "Map.addLayer(REGION, { color: 'ffffff' }, '研究块', false);",
+        "Map.addLayer(REGION, { color: 'ffffff' }, '研究块', false);\n"
+        "Map.addLayer(ee.Image().byte().paint(ee.FeatureCollection([ee.Feature(CHINA)]), 1, 2),\n"
+        "  { palette: ['ff0000'] }, '中国边界', true);",
+        "map china border")
 
     # 保险：不应再有旧变量引用
     for bad in ["BLOCK_LON", "BLOCK_LAT", "BLOCK_HALF_DEG"]:

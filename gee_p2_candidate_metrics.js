@@ -2,7 +2,8 @@
 // P2 / 轨一 —— 29 个候选事件的 MCD 侧指标
 // gee_p2_candidate_metrics.js
 // =====================================================================================
-// 每个候选（3° 格 × 年）计算：
+// 每个候选（3° 格 × 年，**研究区 = 3° 格 ∩ 中国境内**，与 gee_p2_event_scan_v3.js 的
+// .clip(china) 同一口径；不裁会让老挝/缅甸/俄罗斯的境外火把面积抬高）计算：
 //   n_forest_cells   格内森林像元数（500 m，MCD12Q1）
 //   n_burn_cells     森林过火像元数（MCD64A1 ∩ 森林）
 //   area_km2         过火面积（n_burn_cells × 0.25）
@@ -73,13 +74,17 @@ function bitIsOne(qa, bit) {
   return qa.bitwiseAnd(1 << bit).neq(0);
 }
 
+var CHINA = ee.FeatureCollection('FAO/GAUL/2015/level0')
+  .filter(ee.Filter.eq('ADM0_NAME', 'China')).geometry();
+
 var rows = [];
 
 CANDS.forEach(function (C) {
+  // 研究区 = 3° 格 ∩ 中国境内（境外火一律不算）
   var region = ee.Geometry.Rectangle([
     C.lon - BLOCK_HALF_DEG, C.lat - BLOCK_HALF_DEG,
     C.lon + BLOCK_HALF_DEG, C.lat + BLOCK_HALF_DEG
-  ]);
+  ]).intersection(CHINA);
 
   var lc = ee.Image(
     ee.ImageCollection('MODIS/061/MCD12Q1')

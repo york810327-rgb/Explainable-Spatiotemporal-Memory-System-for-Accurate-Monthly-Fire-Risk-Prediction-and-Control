@@ -75,6 +75,10 @@ var EASE_GRID2_WKT =
   'AUTHORITY["EPSG","6933"]]';
 var ANALYSIS_CRS = ee.Projection(EASE_GRID2_WKT);
 
+// 只统计中国境内（FAO/GAUL，与 gee_p2_event_scan_v3.js 同口径）
+var CHINA = ee.FeatureCollection('FAO/GAUL/2015/level0')
+  .filter(ee.Filter.eq('ADM0_NAME', 'China')).geometry();
+
 
 // -------------------------------------------------------------------------------------
 // 2. 工具（与 v10 / threshold_metrics_v2 同口径）
@@ -196,7 +200,8 @@ function countAt(img, bandName, scaleM, region) {
 var rows = [];
 
 EVENTS.forEach(function (EV) {
-  var REGION = regionOfCells(EV.cells);
+  // 研究区 = 主火场 0.25° 子格并集 ∩ 中国境内
+  var REGION = regionOfCells(EV.cells).intersection(CHINA);
 
   var forestMask = ee.Image(
     ee.ImageCollection('MODIS/061/MCD12Q1')
@@ -218,9 +223,10 @@ EVENTS.forEach(function (EV) {
     // 同月 MCD 森林过火种子（500 m；与 threshold_metrics_v2 的 mcdSeed 完全一致）
     var mcdSeed = valid.rename('mcd_seed').toByte()
       .and(forestMask).rename('mcd_seed').unmask(0).toByte()
-      .reproject({ crs: ANALYSIS_CRS, scale: MCD_GRID_SCALE_M });
+      .reproject({ crs: ANALYSIS_CRS, scale: MCD_GRID_SCALE_M })
+      .clip(CHINA);
 
-    // 候选锚定：距同月 MCD 森林过火像元 <= 500 m
+    // 候选锚定：距同月 MCD 森林过火像元 <= 500 m（境外按 0 处理）
     var anchorZone = mcdSeed.unmask(0)
       .focalMax(ANCHOR_RADIUS_M, 'circle', 'meters', 1).gt(0);
 
@@ -271,8 +277,15 @@ Export.table.toDrive({
     'n_candidate_pixels_30m', 'mcd_forest_km2_30m', 'candidate_km2']
 });
 
+// ---- 地图显示：中国边界（红）+ 示例研究区（白），方便截图核查 ----
+var MAP_REGION = regionOfCells(EVENTS[0].cells).intersection(CHINA);
+Map.centerObject(MAP_REGION, 9);
+Map.addLayer(ee.Image().byte().paint(ee.FeatureCollection([ee.Feature(CHINA)]), 1, 2),
+  { palette: ['ff0000'] }, '中国边界', true);
+Map.addLayer(MAP_REGION, { color: 'ffffff' }, '示例研究区（第 1 个事件）', false);
+
 print('============================================================');
-print('MCD 覆盖率（查漏判）—— 18 个正式短名单事件');
+print('MCD 覆盖率（查漏判）—— 18 个正式短名单事件（研究区 ∩ 中国境内）');
 print('coverage_A = |dNBR>=0.30 候选 ∧ MCD 森林过火| / |MCD 森林过火|（30 m 计数）');
 print('任务：' + PREFIX + ' -> ' + EXPORT_FOLDER);
 print('============================================================');

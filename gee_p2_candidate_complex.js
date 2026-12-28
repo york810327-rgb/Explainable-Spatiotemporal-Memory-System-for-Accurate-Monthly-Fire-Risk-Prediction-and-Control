@@ -6,6 +6,8 @@
 // 做法：把每个候选的 3° 格再切成 0.25° 子格（约 25 km，共 12×12 = 144 个），
 //       每个子格算「森林过火像元占比」；本地对这些子格做八邻域 BFS，
 //       连成一片的就是一场火（complex），再核对相邻候选是不是同一场。
+// 口径：只统计中国境内（FAO/GAUL ADM0_NAME='China'）；境外像元一律按 0 计，
+//       否则滇南跨境格的境外火会主导火场质心与面积（EV2007_101_22 主火场落在老挝）。
 //
 // 输出：P2_candidate_subcells.csv
 //   每个 (候选 × 子格) 一行：子格中心经纬度 + 过火比例
@@ -66,6 +68,9 @@ var EASE_GRID2_WKT =
   'AUTHORITY["EPSG","6933"]]';
 var ANALYSIS_CRS = ee.Projection(EASE_GRID2_WKT);
 
+var CHINA = ee.FeatureCollection('FAO/GAUL/2015/level0')
+  .filter(ee.Filter.eq('ADM0_NAME', 'China')).geometry();
+
 function bitIsOne(qa, bit) {
   return qa.bitwiseAnd(1 << bit).neq(0);
 }
@@ -114,7 +119,8 @@ CANDS.forEach(function (C) {
     })
     .max()
     .and(forest).rename('burn').unmask(0).toByte()
-    .reproject({ crs: ANALYSIS_CRS, scale: MCD_SCALE_M });
+    .reproject({ crs: ANALYSIS_CRS, scale: MCD_SCALE_M })
+    .clip(CHINA).unmask(0);
 
   var fc = burn.reduceRegions({
     collection: subs,
